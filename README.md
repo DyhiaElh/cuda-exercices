@@ -31,7 +31,7 @@ No GPU on the machine where you build? Give the architecture: `-DCMAKE_CUDA_ARCH
 ```bash
 ./build/bin/vector_add            # check + benchmark every implementation
 ./build/bin/reduction --impl v2   # only some implementations (comma separated)
-./build/bin/scan --check-only     # or --bench-only
+./build/bin/scan --impl v1,v2     # skip the (very slow) naive version
 ./build/bin/histogram --skew 0.9  # 90% of the samples in one bin
 ```
 
@@ -58,23 +58,23 @@ Benchmark: n=134217728, 536.87 MB moved, median of 20 runs (L2 flushed)
 
 ## Where to start
 
-1. Read `common/harness.cuh` top part (the `Context`) and then the naive version in
-   `exercises/01_vector_add/kernels.cu`.
-2. Write a new version in the same file and register it:
+1. Open `exercises/01_vector_add/kernels.cu`: it contains the naive version, with the
+   classic CUDA equivalent of each line in comments.
+2. Write your own version in the same file and register it:
 
 ```cpp
-void reduce_v1(ex::Context& ctx, const ex::fvec& in, ex::fvec& out) {
-  auto config = cuda::distribute<256>(int(in.size()));
-  cuda::launch(ctx.stream, config, my_kernel{}, in, out);   // buffers become spans in the kernel
+void vector_add_v1(ex::Context& ctx, const ex::fvec& a, const ex::fvec& b, ex::fvec& c) {
+  auto config = cuda::distribute<256>(int(c.size()));
+  cuda::launch(ctx.stream, config, my_kernel{}, a, b, c);   // buffers become spans in the kernel
 }
-REGISTER_REDUCE("v1", reduce_v1);
+REGISTER_VECTOR_ADD("v1", vector_add_v1);
 ```
 
 3. Rebuild and run: every registered version is checked and benchmarked side by side.
    Keep your old versions to see your progress. You can also add new `.cu` files to the
    exercise folder (re-run `cmake -B build` once so they are picked up).
-
-The `problem.cuh` of each exercise states exactly what must be computed.
+4. Then move on to 02, 03, ... The `problem.cuh` of each exercise states exactly what
+   must be computed.
 
 ## What the test bed checks
 
@@ -102,8 +102,29 @@ cleared for you.
 
 ## Debugging
 
+Use a separate debug build: kernels are compiled with `-G` and `assert()` is active
+on the device (timings of this build are meaningless).
+
 ```bash
-compute-sanitizer ./build/bin/transpose --check-only --impl v1   # out-of-bounds accesses
-cmake -B build -DCMAKE_BUILD_TYPE=Debug                          # host debug build
-ncu --set full -k regex:reduce ./build/bin/reduction --bench-only --iters 1 --warmup 0
+cmake -B build-debug -DCMAKE_BUILD_TYPE=Debug && cmake --build build-debug -j
 ```
+
+* Put `assert(i < in.size());` in your kernels to check your assumptions
+  (`#include <cassert>`); a failed assert stops the program with file and line.
+* Run on one small case first: `--check-only --impl v1`. The first failing case,
+  index, expected and obtained values are printed.
+* `compute-sanitizer ./build-debug/bin/transpose --check-only --impl v1` finds
+  out-of-bounds accesses (memcheck) and shared-memory races (`--tool racecheck`).
+* `printf` works in kernels; guard it (`if (i == 0)`) to keep the output readable.
+
+## Performance
+
+Always measure with the default (Release) build, `./build/bin/...`.
+To understand *why* a kernel is slow, profile it with Nsight Compute:
+
+```bash
+ncu --set full -o v1 ./build/bin/reduction --bench-only --impl v1 --iters 1 --warmup 0
+ncu-ui v1.ncu-rep     # or: ncu --import v1.ncu-rep --page details
+```
+
+Look at the memory throughput (% of peak DRAM), occupancy and warp stall reasons.

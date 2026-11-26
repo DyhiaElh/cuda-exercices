@@ -224,15 +224,26 @@ struct GpuInfo {
 // ---------------------------------------------------------------------------
 struct Timing {
   double median_s = 0, min_s = 0;
+  int runs = 0;
 };
 
 class Bench {
  public:
   Bench(Context& ctx, int l2_bytes) : ctx_(ctx), flush_(ctx.alloc<unsigned char>(std::max(2 * l2_bytes, 1 << 20))) {}
 
+  // Implementations slower than `slow_s` per call are timed only once.
   template <class F>
-  Timing time(F&& run, int warmup, int iters) {
-    for (int i = 0; i < warmup; ++i) run();
+  Timing time(F&& run, int warmup, int iters, double slow_s = 0.5) {
+    if (warmup > 0) {
+      cuda::fill_bytes(ctx_.stream, flush_, 0);
+      cuda::timed_event start(ctx_.stream);
+      run();
+      cuda::timed_event stop(ctx_.stream);
+      stop.sync();
+      double first = double((stop - start).count()) * 1e-9;
+      if (first > slow_s) return {first, first, 1};
+    }
+    for (int i = 1; i < warmup; ++i) run();
     ctx_.stream.sync();
     std::vector<double> t;
     for (int i = 0; i < iters; ++i) {
@@ -244,7 +255,7 @@ class Bench {
       t.push_back(double((stop - start).count()) * 1e-9);  // ns -> s
     }
     std::sort(t.begin(), t.end());
-    return {t[t.size() / 2], t.front()};
+    return {t[t.size() / 2], t.front(), iters};
   }
 
  private:
@@ -310,6 +321,9 @@ int run_exercise(int argc, char** argv) {
     GpuInfo gpu = query_gpu(main_ctx);
 
     std::printf("=== %s ===\n", Problem::name());
+#ifndef NDEBUG
+    std::printf("WARNING: debug build, timings are meaningless (use -DCMAKE_BUILD_TYPE=Release)\n");
+#endif
     std::printf("GPU: %s, %d SMs, L2 %s\n", gpu.name.c_str(), gpu.sms, fmt_bytes(gpu.l2_bytes).c_str());
     std::printf("DRAM bandwidth: theoretical %.0f GB/s, measured memcpy %.0f GB/s (%.0f%%)\n\n", gpu.peak_bw / 1e9,
                 gpu.memcpy_bw / 1e9, 100 * gpu.memcpy_bw / gpu.peak_bw);
@@ -387,7 +401,8 @@ int run_exercise(int argc, char** argv) {
         if (ref_t > 0) std::snprintf(vs, sizeof vs, "%.2fx", ref_t / t.median_s);
         std::printf("  %-30s %10.1f %10.0f %7.0f%% %7.0f%% %8s  %s\n", impls[i].first.c_str(), t.median_s * 1e6,
                     bw / 1e9, 100 * bw / gpu.peak_bw, 100 * bw / gpu.memcpy_bw, vs,
-                    err.empty() ? "ok" : ("FAIL: " + err).c_str());
+                    (err.empty() ? std::string("ok") : "FAIL: " + err).c_str());
+        if (t.runs == 1) std::printf("  %-30s (slow: timed once)\n", "");
       }
       std::printf(
           "\n  %%SOL    = achieved bandwidth / theoretical DRAM bandwidth\n"

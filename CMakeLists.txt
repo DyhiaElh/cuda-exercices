@@ -31,7 +31,11 @@ if(NOT CCCL_FOUND)
 endif()
 
 add_compile_options(
-  "$<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda;--expt-relaxed-constexpr;-lineinfo>")
+  "$<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda;--expt-relaxed-constexpr>"
+  # Debug: device debug info (-G), assert() enabled in kernels
+  "$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CUDA>>:-G>"
+  # Release: source line info for the profiler (ncu)
+  "$<$<AND:$<NOT:$<CONFIG:Debug>>,$<COMPILE_LANGUAGE:CUDA>>:-lineinfo>")
 
 # One executable per exercise folder; every .cu file in the folder is compiled
 # in, so you can add your own files next to kernels.cu.

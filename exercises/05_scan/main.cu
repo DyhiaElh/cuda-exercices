@@ -13,12 +13,12 @@ struct Scan {
   static const char* name() { return "05 inclusive scan (prefix sum)"; }
   static const char* reference_name() { return "cub InclusiveSum"; }
 
+  // Sizes are kept moderate so that the naive version finishes quickly.
   std::vector<Case> check_cases() {
-    return {{1},     {2},     {3},     {31},      {32},           {33},          {255},
-            {256},   {257},   {1023},  {1024},    {1025},         {4097},        {65535},
-            {65537}, {256 * 256 + 1}, {(1 << 20) + 3}, {10'000'019}, {(1 << 24) + 1}};
+    return {{1},    {2},    {3},    {31},   {32},    {33},    {255},   {256},          {257},
+            {1023}, {1024}, {1025}, {4097}, {65535}, {65537}, {256 * 256 + 1}, {(1 << 20) + 3}};
   }
-  Case bench_case(const ex::Args& a) { return {std::size_t(a.get("n", 1 << 27))}; }
+  Case bench_case(const ex::Args& a) { return {std::size_t(a.get("n", 1 << 24))}; }
 
   std::vector<float> ref;
   std::unique_ptr<ex::fvec> in, out;

@@ -6,8 +6,8 @@
 //  nbins = hist.size().  Samples outside [0, 1) are ignored.
 //  Register with REGISTER_HISTOGRAM("name", my_impl).  Add as many as you like.
 //
-//  Persistent scratch pad (e.g. per-block private histograms):
-//      auto& partial = ctx.scratch<unsigned>(num_blocks * nbins);
+//  Need temporary device memory?  Use the persistent scratch pad (see README):
+//      auto& tmp = ctx.scratch<unsigned>(count);
 // =============================================================================
 #include "problem.cuh"
 
@@ -29,15 +29,11 @@ struct histogram_naive_kernel {
 
 void histogram_naive(ex::Context& ctx, const ex::fvec& in, ex::dvec<unsigned>& hist) {
   cuda::fill_bytes(ctx.stream, hist, 0);  // hist holds garbage on entry
-  auto config = cuda::distribute<256>(int(in.size()));
+  auto config = cuda::distribute<13>(int(in.size()));
   cuda::launch(ctx.stream, config, histogram_naive_kernel{}, in, hist);
 }
 REGISTER_HISTOGRAM("naive", histogram_naive);
 
 // ---------------------------------------------------------------------------
-//  TODO: your versions.  Ideas: privatize the histogram per block in shared
-//  memory (__shared__ / dynamic shared memory for large nbins), then merge
-//  with one global atomic per bin and per block; several samples per thread;
-//  per-warp sub-histograms to reduce contention on skewed data
-//  (try:  ./build/bin/histogram --skew 0.9).
+//  TODO: your versions
 // ---------------------------------------------------------------------------

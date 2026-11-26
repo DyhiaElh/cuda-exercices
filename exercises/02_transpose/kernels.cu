@@ -10,8 +10,7 @@
 #include "problem.cuh"
 
 // ---------------------------------------------------------------------------
-//  naive: one thread per element, 2D grid.  Reads are coalesced, writes are
-//  strided by `rows` -> poor memory efficiency.
+//  naive: one thread per element, 2D grid
 // ---------------------------------------------------------------------------
 struct transpose_naive_kernel {
   template <class Config>
@@ -24,7 +23,7 @@ struct transpose_naive_kernel {
 };
 
 void transpose_naive(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int rows, int cols) {
-  constexpr int bx = 16, by = 16;
+  constexpr int bx = 13, by = 13;
   dim3 grid((cols + bx - 1) / bx, (rows + by - 1) / by);
   auto config = cuda::make_config(cuda::grid_dims(grid), cuda::block_dims<bx, by>());
   cuda::launch(ctx.stream, config, transpose_naive_kernel{}, in, out, rows, cols);
@@ -32,8 +31,5 @@ void transpose_naive(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int ro
 REGISTER_TRANSPOSE("naive", transpose_naive);
 
 // ---------------------------------------------------------------------------
-//  TODO: your versions.  Ideas: tile through shared memory so that both
-//  reads and writes are coalesced (__shared__ float tile[32][32]), then fix
-//  the shared-memory bank conflicts (tile[32][33]), several elements per
-//  thread (32x8 blocks), ...
+//  TODO: your versions
 // ---------------------------------------------------------------------------

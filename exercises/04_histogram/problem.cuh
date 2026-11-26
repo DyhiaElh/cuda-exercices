@@ -6,7 +6,7 @@
 //
 // `hist` contains garbage when you are called: you must zero it yourself.
 // Test cases include 1 bin, a few thousand bins, out-of-range samples, and
-// "all samples in the same bin" (worst case for atomic contention).
+// "all samples in the same bin".
 #pragma once
 #include "harness.cuh"
 
