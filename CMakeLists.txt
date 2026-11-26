@@ -1,0 +1,52 @@
+cmake_minimum_required(VERSION 3.24)
+
+# Default: build for the GPU present on this machine. Override with e.g.
+#   cmake -B build -DCMAKE_CUDA_ARCHITECTURES=90
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+  set(CMAKE_CUDA_ARCHITECTURES native)
+endif()
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+project(cuda_exercises LANGUAGES CXX CUDA)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+
+# The CCCL runtime (cuda::launch, cuda::device_buffer, ...) needs CCCL >= 3.2,
+# shipped with the CUDA Toolkit >= 13.2.  With an older toolkit, CCCL is
+# downloaded from GitHub (or force it with -DCUDA_EX_FETCH_CCCL=ON).
+find_package(CUDAToolkit REQUIRED)
+option(CUDA_EX_FETCH_CCCL "Download CCCL instead of using the toolkit's" OFF)
+if(NOT CUDA_EX_FETCH_CCCL)
+  find_package(CCCL 3.2 CONFIG QUIET HINTS "${CUDAToolkit_LIBRARY_DIR}/cmake")
+endif()
+if(NOT CCCL_FOUND)
+  message(STATUS "CCCL >= 3.2 not found in the CUDA toolkit: fetching it from GitHub")
+  include(FetchContent)
+  FetchContent_Declare(CCCL GIT_REPOSITORY https://github.com/NVIDIA/cccl.git GIT_TAG v3.2.0 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(CCCL)
+endif()
+
+add_compile_options(
+  "$<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda;--expt-relaxed-constexpr;-lineinfo>")
+
+# One executable per exercise folder; every .cu file in the folder is compiled
+# in, so you can add your own files next to kernels.cu.
+file(GLOB EXERCISES LIST_DIRECTORIES true "${CMAKE_SOURCE_DIR}/exercises/*")
+foreach(dir ${EXERCISES})
+  if(IS_DIRECTORY ${dir})
+    get_filename_component(name ${dir} NAME)       # e.g. 03_reduction
+    string(REGEX REPLACE "^[0-9]+_" "" exe ${name}) # e.g. reduction
+    file(GLOB srcs CONFIGURE_DEPENDS "${dir}/*.cu")
+    if(NOT srcs)
+      continue()
+    endif()
+    add_executable(${exe} ${srcs})
+    target_include_directories(${exe} PRIVATE ${CMAKE_SOURCE_DIR}/common ${dir})
+    target_link_libraries(${exe} PRIVATE CCCL::CCCL CUDA::cudart CUDA::cuda_driver)
+    set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+  endif()
+endforeach()
