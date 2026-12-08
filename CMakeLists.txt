@@ -52,5 +52,8 @@ foreach(dir ${EXERCISES})
     target_include_directories(${exe} PRIVATE ${CMAKE_SOURCE_DIR}/common ${dir})
     target_link_libraries(${exe} PRIVATE CCCL::CCCL CUDA::cudart CUDA::cuda_driver)
     set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    if(exe STREQUAL "gemm")
+      target_link_libraries(${exe} PRIVATE CUDA::cublas)  # cublasSgemm reference
+    endif()
   endif()
 endforeach()

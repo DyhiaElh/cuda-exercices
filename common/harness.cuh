@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <concepts>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -216,11 +217,20 @@ struct GpuInfo {
   double peak_bw = 0;    // theoretical DRAM bandwidth (bytes/s)
   double memcpy_bw = 0;  // measured device-to-device copy bandwidth (bytes/s)
   int l2_bytes = 0;
+  int fp32_lanes = 0;     // FP32 FMA units per SM
+  double clock_hz = 0;    // peak SM clock
+  double fp32_peak = 0;   // theoretical FP32 FLOP/s (no tensor cores): SMs x lanes x 2 x clock
 };
 
+// FP32 FMA units per SM: 64 on sm_60, sm_7x and sm_80 (A100), 128 on the others
+// (sm_61, sm_86, sm_89, sm_90 H100, sm_100, sm_120, ...).
+inline int fp32_lanes_per_sm(int major, int minor) {
+  if ((major == 6 && minor == 0) || major == 7 || (major == 8 && minor == 0)) return 64;
+  return 128;
+}
+
 // ---------------------------------------------------------------------------
-//  Timing.  Before each timed iteration the L2 cache is flushed so you
-//  measure DRAM traffic, not cache hits.
+//  Timing: median of `iters` back-to-back runs, after `warmup` runs.
 // ---------------------------------------------------------------------------
 struct Timing {
   double median_s = 0, min_s = 0;
@@ -229,13 +239,12 @@ struct Timing {
 
 class Bench {
  public:
-  Bench(Context& ctx, int l2_bytes) : ctx_(ctx), flush_(ctx.alloc<unsigned char>(std::max(2 * l2_bytes, 1 << 20))) {}
+  explicit Bench(Context& ctx) : ctx_(ctx) {}
 
   // Implementations slower than `slow_s` per call are timed only once.
   template <class F>
   Timing time(F&& run, int warmup, int iters, double slow_s = 0.5) {
     if (warmup > 0) {
-      cuda::fill_bytes(ctx_.stream, flush_, 0);
       cuda::timed_event start(ctx_.stream);
       run();
       cuda::timed_event stop(ctx_.stream);
@@ -247,7 +256,6 @@ class Bench {
     ctx_.stream.sync();
     std::vector<double> t;
     for (int i = 0; i < iters; ++i) {
-      cuda::fill_bytes(ctx_.stream, flush_, (unsigned char)i);
       cuda::timed_event start(ctx_.stream);
       run();
       cuda::timed_event stop(ctx_.stream);
@@ -260,7 +268,6 @@ class Bench {
 
  private:
   Context& ctx_;
-  dvec<unsigned char> flush_;
 };
 
 inline GpuInfo query_gpu(Context& ctx) {
@@ -272,12 +279,16 @@ inline GpuInfo query_gpu(Context& ctx) {
   double bus_bits = d.attribute(cuda::device_attributes::global_memory_bus_width);
   g.peak_bw = 2.0 * clock_khz * 1e3 * bus_bits / 8.0;  // DDR: 2 transfers / clock
   g.l2_bytes = d.attribute(cuda::device_attributes::l2_cache_size);
+  g.fp32_lanes = fp32_lanes_per_sm(d.attribute(cuda::device_attributes::compute_capability_major),
+                                   d.attribute(cuda::device_attributes::compute_capability_minor));
+  g.clock_hz = double(d.attribute(cuda::device_attributes::clock_rate)) * 1e3;  // kHz -> Hz
+  g.fp32_peak = 2.0 * g.sms * g.fp32_lanes * g.clock_hz;                        // 1 FMA = 2 FLOP
 
   // measured memcpy bandwidth (read + write), 256 MB
   const std::size_t n = std::size_t(1) << 26;
   auto a = ctx.alloc<float>(n), b = ctx.alloc<float>(n);
   cuda::fill_bytes(ctx.stream, a, 0);
-  Bench bench(ctx, g.l2_bytes);
+  Bench bench(ctx);
   auto t = bench.time([&] { cuda::copy_bytes(ctx.stream, a, b); }, 3, 20);
   g.memcpy_bw = 2.0 * n * sizeof(float) / t.median_s;
   return g;
@@ -288,6 +299,9 @@ inline GpuInfo query_gpu(Context& ctx) {
 //
 //    using Fn = std::function<...>;            implementation signature
 //    struct Case { std::string label() const; double bytes() const; };
+//                                              optional: double flops() const;
+//                                              -> compute-bound problem, timed
+//                                                 in GFLOP/s vs the FP32 peak
 //    static const char* name();
 //    std::vector<Case> check_cases();          corner cases for correctness
 //    Case bench_case(const Args&);             big case for benchmarking
@@ -298,9 +312,15 @@ inline GpuInfo query_gpu(Context& ctx) {
 //    Fn reference();                           CUB (or memcpy) baseline
 //    static const char* reference_name();
 // ---------------------------------------------------------------------------
+template <class Case>
+concept ComputeBound = requires(const Case& c) {
+  { c.flops() } -> std::convertible_to<double>;
+};
+
 template <class Problem>
 int run_exercise(int argc, char** argv) {
   using Fn = typename Problem::Fn;
+  constexpr bool compute_bound = ComputeBound<typename Problem::Case>;
   try {
     Args args(argc, argv);
     if (args.has("help")) {
@@ -325,8 +345,12 @@ int run_exercise(int argc, char** argv) {
     std::printf("WARNING: debug build, timings are meaningless (use -DCMAKE_BUILD_TYPE=Release)\n");
 #endif
     std::printf("GPU: %s, %d SMs, L2 %s\n", gpu.name.c_str(), gpu.sms, fmt_bytes(gpu.l2_bytes).c_str());
-    std::printf("DRAM bandwidth: theoretical %.0f GB/s, measured memcpy %.0f GB/s (%.0f%%)\n\n", gpu.peak_bw / 1e9,
+    std::printf("DRAM bandwidth: theoretical %.0f GB/s, measured memcpy %.0f GB/s (%.0f%%)\n", gpu.peak_bw / 1e9,
                 gpu.memcpy_bw / 1e9, 100 * gpu.memcpy_bw / gpu.peak_bw);
+    if (compute_bound)
+      std::printf("FP32 peak (no tensor cores): %.1f TFLOP/s = %d SMs x %d FMA/clock x 2 FLOP x %.2f GHz\n",
+                  gpu.fp32_peak / 1e12, gpu.sms, gpu.fp32_lanes, gpu.clock_hz / 1e9);
+    std::printf("\n");
 
     // ---- select implementations
     Problem prob;
@@ -378,15 +402,26 @@ int run_exercise(int argc, char** argv) {
     if (do_bench) {
       auto c = prob.bench_case(args);
       prob.setup(main_ctx, c);
-      double sol_t = c.bytes() / gpu.peak_bw;
-      std::printf("Benchmark: %s, %s moved, median of %d runs (L2 flushed)\n", c.label().c_str(),
-                  fmt_bytes(c.bytes()).c_str(), iters);
-      std::printf("  %-30s %10s %10s %8s %8s %8s  %s\n", "impl", "time(us)", "GB/s", "%SOL", "%memcpy", "vs ref",
-                  "check");
-      std::printf("  %-30s %10.1f %10.0f %7.0f%% %8s %8s\n", "[SOL] DRAM roofline", sol_t * 1e6, gpu.peak_bw / 1e9,
-                  100.0, "", "");
+      // Memory-bound problems are measured in GB/s against the DRAM bandwidth,
+      // compute-bound ones (Case::flops()) in GFLOP/s against the FP32 peak.
+      double work = 0, peak = 0;
+      if constexpr (compute_bound) {
+        work = c.flops();
+        peak = gpu.fp32_peak;
+        std::printf("Benchmark: %s, %.1f GFLOP, median of %d runs\n", c.label().c_str(), work / 1e9, iters);
+        std::printf("  %-30s %10s %10s %8s %8s  %s\n", "impl", "time(us)", "GFLOP/s", "%SOL", "vs ref", "check");
+        std::printf("  %-30s %10.1f %10.0f %7.0f%% %8s\n", "[SOL] FP32 peak", work / peak * 1e6, peak / 1e9, 100.0, "");
+      } else {
+        work = c.bytes();
+        peak = gpu.peak_bw;
+        std::printf("Benchmark: %s, %s moved, median of %d runs\n", c.label().c_str(), fmt_bytes(work).c_str(), iters);
+        std::printf("  %-30s %10s %10s %8s %8s %8s  %s\n", "impl", "time(us)", "GB/s", "%SOL", "%memcpy", "vs ref",
+                    "check");
+        std::printf("  %-30s %10.1f %10.0f %7.0f%% %8s %8s\n", "[SOL] DRAM roofline", work / peak * 1e6, peak / 1e9,
+                    100.0, "", "");
+      }
       double ref_t = 0;
-      Bench bench(main_ctx, gpu.l2_bytes);
+      Bench bench(main_ctx);
       for (std::size_t i = 0; i < impls.size(); ++i) {
         if (!ok[i]) {
           std::printf("  %-30s %10s   (skipped: failed correctness)\n", impls[i].first.c_str(), "-");
@@ -396,18 +431,25 @@ int run_exercise(int argc, char** argv) {
         auto t = bench.time([&] { prob.run(*ctxs[i], impls[i].second); }, warmup, iters);
         std::string err = prob.verify(main_ctx);  // still correct after many calls?
         if (i == 0 && !args.has("no-ref")) ref_t = t.median_s;
-        double bw = c.bytes() / t.median_s;
+        double rate = work / t.median_s;  // bytes/s or FLOP/s
         char vs[32] = "";
         if (ref_t > 0) std::snprintf(vs, sizeof vs, "%.2fx", ref_t / t.median_s);
-        std::printf("  %-30s %10.1f %10.0f %7.0f%% %7.0f%% %8s  %s\n", impls[i].first.c_str(), t.median_s * 1e6,
-                    bw / 1e9, 100 * bw / gpu.peak_bw, 100 * bw / gpu.memcpy_bw, vs,
-                    (err.empty() ? std::string("ok") : "FAIL: " + err).c_str());
+        std::string check = err.empty() ? std::string("ok") : "FAIL: " + err;
+        if constexpr (compute_bound)
+          std::printf("  %-30s %10.1f %10.0f %7.0f%% %8s  %s\n", impls[i].first.c_str(), t.median_s * 1e6, rate / 1e9,
+                      100 * rate / peak, vs, check.c_str());
+        else
+          std::printf("  %-30s %10.1f %10.0f %7.0f%% %7.0f%% %8s  %s\n", impls[i].first.c_str(), t.median_s * 1e6,
+                      rate / 1e9, 100 * rate / peak, 100 * rate / gpu.memcpy_bw, vs, check.c_str());
         if (t.runs == 1) std::printf("  %-30s (slow: timed once)\n", "");
       }
-      std::printf(
-          "\n  %%SOL    = achieved bandwidth / theoretical DRAM bandwidth\n"
-          "  %%memcpy = achieved bandwidth / measured device memcpy bandwidth (practical ceiling)\n"
-          "  vs ref  = speed relative to the [ref] row (>1 means faster than the reference)\n");
+      if constexpr (compute_bound)
+        std::printf("\n  %%SOL    = achieved FLOP/s / theoretical FP32 peak (CUDA cores, no tensor cores)\n");
+      else
+        std::printf(
+            "\n  %%SOL    = achieved bandwidth / theoretical DRAM bandwidth\n"
+            "  %%memcpy = achieved bandwidth / measured device memcpy bandwidth (practical ceiling)\n");
+      std::printf("  vs ref  = speed relative to the [ref] row (>1 means faster than the reference)\n");
     }
     return 0;
   } catch (std::exception& e) {

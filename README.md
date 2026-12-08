@@ -1,9 +1,9 @@
 # CUDA kernel exercises
 
-Five classic GPU patterns, written in modern CUDA C++ (CCCL runtime: `cuda::launch`,
+Six classic GPU patterns, written in modern CUDA C++ (CCCL runtime: `cuda::launch`,
 `cuda::device_buffer`, `cuda::std::span`, no raw `cudaMalloc`), each with a test bed
 that checks your kernels on awkward sizes and benchmarks them against the GPU's
-speed of light (SOL) and against CUB.
+speed of light (SOL) and against CUB (cuBLAS for the matrix multiplication).
 
 | # | exercise | level | file to edit |
 |---|----------|-------|--------------|
@@ -12,6 +12,7 @@ speed of light (SOL) and against CUB.
 | 03 | reduction (sum) | medium | `exercises/03_reduction/kernels.cu` |
 | 04 | histogram | medium | `exercises/04_histogram/kernels.cu` |
 | 05 | inclusive scan (prefix sum) | hard | `exercises/05_scan/kernels.cu` |
+| 06 | matrix multiplication (SGEMM) `C = A * B` | hard | `exercises/06_gemm/kernels.cu` |
 
 ## Build
 
@@ -33,9 +34,11 @@ No GPU on the machine where you build? Give the architecture: `-DCMAKE_CUDA_ARCH
 ./build/bin/reduction --impl v2   # only some implementations (comma separated)
 ./build/bin/scan --impl v1,v2     # skip the (very slow) naive version
 ./build/bin/histogram --skew 0.9  # 90% of the samples in one bin
+./build/bin/gemm --m 2048 --n 2048 --k 2048
 ```
 
 Other options: `--n N` (problem size), `--rows R --cols C` (transpose), `--bins B` (histogram),
+`--m M --n N --k K` (gemm, default 4096 each),
 `--iters N`, `--warmup N`, `--no-ref`.
 
 Example output:
@@ -45,14 +48,16 @@ Correctness (17 cases, each run twice):
   [ref] cub Reduce::Sum          PASS
   naive                          PASS
 
-Benchmark: n=134217728, 536.87 MB moved, median of 20 runs (L2 flushed)
+Benchmark: n=134217728, 536.87 MB moved, median of 20 runs
   impl                             time(us)       GB/s     %SOL  %memcpy   vs ref  check
   [SOL] DRAM roofline                 160.1       3352     100%
   [ref] cub Reduce::Sum               188.6       2846      85%      97%    1.00x  ok
   naive                              1013.5        530      16%      18%    0.19x  ok
 ```
 
-* **%SOL**: achieved bandwidth / theoretical DRAM bandwidth. All five kernels are memory bound.
+* **%SOL**: achieved bandwidth / theoretical DRAM bandwidth. Exercises 01 to 05 are memory bound.
+  The matrix multiplication is compute bound: it is measured in GFLOP/s, and its %SOL is relative
+  to the FP32 peak of the CUDA cores (SMs x FP32 units per SM x 2 x clock, no tensor cores).
 * **%memcpy**: compared to a device-to-device copy, the practical ceiling (~90% of SOL).
 * **vs ref**: speed relative to CUB (or to a plain memcpy for the transpose).
 
@@ -85,6 +90,10 @@ REGISTER_VECTOR_ADD("v1", vector_add_v1);
   this catches scratch buffers that are not re-initialised between calls.
 * Reductions and scans use small integers as data, so results must be **bit-exact**
   in any summation order.
+* The matrix multiplication uses random floats in [-1, 1] and is checked against a
+  double-precision reference (cuBLAS for the big benchmark case) with the tolerance
+  `|C - ref| <= 1e-5 * sum_p |A[i][p]| * |B[p][j]|`: any fp32 summation order passes,
+  TF32 tensor cores do not.
 
 ## Scratch pad
 
