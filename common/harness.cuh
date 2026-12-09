@@ -47,6 +47,7 @@ using fvec = dvec<float>;
 //    ctx.stream          the stream to launch on (always use it!)
 //    ctx.device          the device
 //    ctx.num_sms         number of SMs (handy for persistent / grid-stride kernels)
+//    ctx.max_threads_per_multiprocessor   max resident threads per SM (2048 on A100/H100)
 //    ctx.alloc<T>(n)     allocate a fresh device vector (stream ordered)
 //    ctx.scratch<T>(n)   persistent scratch pad, see below
 //
@@ -69,12 +70,14 @@ class Context {
   cuda::stream_ref stream;
   cuda::device_memory_pool_ref pool;
   int num_sms;
+  int max_threads_per_multiprocessor;
 
   Context(cuda::device_ref dev, cuda::stream_ref s)
       : device(dev),
         stream(s),
         pool(cuda::device_default_memory_pool(dev)),
-        num_sms(dev.attribute(cuda::device_attributes::multiprocessor_count)) {}
+        num_sms(dev.attribute(cuda::device_attributes::multiprocessor_count)),
+        max_threads_per_multiprocessor(dev.attribute(cuda::device_attributes::max_threads_per_multiprocessor)) {}
 
   template <class T = float>
   dvec<T> alloc(std::size_t n) {
