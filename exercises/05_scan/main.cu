@@ -15,7 +15,7 @@ struct Scan {
 
   // Sizes are kept moderate so that the naive version finishes quickly.
   std::vector<Case> check_cases() {
-    return {{1},    {2},    {3},    {31},   {32},    {33},    {255},   {256},          {257},
+    return {{1},    {2},    {3},    {31},   {32},    {33},    {255},           {256},          {257},
             {1023}, {1024}, {1025}, {4097}, {65535}, {65537}, {256 * 256 + 1}, {(1 << 20) + 3}};
   }
   Case bench_case(const ex::Args& a) { return {std::size_t(a.get("n", 1 << 24))}; }

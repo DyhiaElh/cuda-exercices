@@ -14,8 +14,8 @@ struct VecAdd {
   static const char* reference_name() { return "cub Transform"; }
 
   std::vector<Case> check_cases() {
-    return {{1}, {2}, {3}, {31}, {32}, {33}, {255}, {256}, {257}, {1000}, {1023}, {1024}, {1025},
-            {65535}, {65537}, {(1 << 20) + 7}, {10'000'019}};
+    return {{1},    {2},    {3},    {31},   {32},    {33},    {255},           {256},       {257},
+            {1000}, {1023}, {1024}, {1025}, {65535}, {65537}, {(1 << 20) + 7}, {10'000'019}};
   }
   Case bench_case(const ex::Args& a) { return {std::size_t(a.get("n", 1 << 27))}; }
 

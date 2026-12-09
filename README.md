@@ -137,3 +137,11 @@ ncu-ui v1.ncu-rep     # or: ncu --import v1.ncu-rep --page details
 ```
 
 Look at the memory throughput (% of peak DRAM), occupancy and warp stall reasons.
+
+## pre-commit
+
+```bash
+pip install pre-commit
+pre-commit install            # runs the hooks on every git commit from now on
+pre-commit run --all-files    # optional: clean up the existing files once
+```

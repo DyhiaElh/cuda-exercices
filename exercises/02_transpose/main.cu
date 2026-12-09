@@ -14,8 +14,8 @@ struct Transpose {
   static const char* reference_name() { return "memcpy"; }
 
   std::vector<Case> check_cases() {
-    return {{1, 1},     {1, 1000},   {1000, 1},  {2, 3},     {31, 33},   {32, 32},   {33, 31},
-            {64, 64},   {100, 257},  {257, 100}, {1024, 1024}, {1023, 1025}, {4097, 2049}};
+    return {{1, 1},   {1, 1000},  {1000, 1},  {2, 3},       {31, 33},     {32, 32},    {33, 31},
+            {64, 64}, {100, 257}, {257, 100}, {1024, 1024}, {1023, 1025}, {4097, 2049}};
   }
   Case bench_case(const ex::Args& a) { return {int(a.get("rows", 8192)), int(a.get("cols", 8192))}; }
 

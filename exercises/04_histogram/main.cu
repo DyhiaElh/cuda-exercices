@@ -20,9 +20,17 @@ struct Histogram {
   static const char* reference_name() { return "cub HistogramEven"; }
 
   std::vector<Case> check_cases() {
-    return {{1, 256},           {33, 256},        {1000, 1},        {1025, 7},           {4097, 100},
-            {100000, 256},      {(1 << 20) + 3, 1000}, {(1 << 20), 4096}, {10'000'019, 256},
-            {(1 << 20) + 1, 256, 1.0}, {(1 << 20), 33, 0.9}};
+    return {{1, 256},
+            {33, 256},
+            {1000, 1},
+            {1025, 7},
+            {4097, 100},
+            {100000, 256},
+            {(1 << 20) + 3, 1000},
+            {(1 << 20), 4096},
+            {10'000'019, 256},
+            {(1 << 20) + 1, 256, 1.0},
+            {(1 << 20), 33, 0.9}};
   }
   // --n N  --bins B  --skew S (fraction in [0,1] of samples falling in bin 0)
   Case bench_case(const ex::Args& a) {

@@ -85,8 +85,7 @@ class Context {
   dvec<T>& scratch(std::size_t n, int slot = 0) {
     auto& s = slots_[slot];
     if (s && s->type() != typeid(T))
-      throw std::runtime_error("ctx.scratch: slot " + std::to_string(slot) +
-                               " already holds another element type");
+      throw std::runtime_error("ctx.scratch: slot " + std::to_string(slot) + " already holds another element type");
     auto* h = static_cast<Holder<T>*>(s.get());
     if (!h || h->buf.size() != n) {
       s.reset();  // free old one first
