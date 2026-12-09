@@ -44,17 +44,25 @@ struct reduce_kernel {
         thread_sum += (in[t]);
     }
 
-    if (i < in.size()) {
-      cuda::atomic_ref<float, cuda::thread_scope_device> (out[0]).fetch_add(thread_sum);
-    } 
-                      
+    auto smem = cuda::dynamic_shared_memory(config);
+    int j = cuda::gpu_thread.rank(cuda::block, config);
+
+    if (j == 0 ) smem[0] = 0.0f;
+    //__syncthreads();
+    cuda::atomic_ref<float, cuda::thread_scope_block> (smem[0]).fetch_add(thread_sum);
+    __syncthreads();
+
+    if ( j == 0) {
+      cuda::atomic_ref<float, cuda::thread_scope_device> result(out[0]);
+      result.fetch_add(smem[0]);
+    }           
   }
 };
 
 void reduce(ex::Context& ctx, const ex::fvec& in, ex::fvec& out) {
   cuda::fill_bytes(ctx.stream, out, 0);  // out[0] = 0.f  (out holds garbage on entry)
  // constexpr int threads_per_block = 128;
-  auto config = cuda::make_config(cuda::grid_dims(64), cuda::block_dims<256>());
+  auto config = cuda::make_config(cuda::grid_dims(256), cuda::block_dims<512>(), cuda::dynamic_shared_memory<float[]>(512));
   cuda::launch(ctx.stream, config, reduce_kernel{}, in, out);
 }
-REGISTER_REDUCE("dyhia", reduce);
+REGISTER_REDUCE("dyhia_ada", reduce);
