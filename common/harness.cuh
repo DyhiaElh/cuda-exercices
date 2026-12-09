@@ -213,12 +213,11 @@ inline std::string fmt_bytes(double b) {
 struct GpuInfo {
   std::string name;
   int sms = 0;
-  double peak_bw = 0;    // theoretical DRAM bandwidth (bytes/s)
-  double memcpy_bw = 0;  // measured device-to-device copy bandwidth (bytes/s)
+  double peak_bw = 0;  // theoretical DRAM bandwidth (bytes/s)
   int l2_bytes = 0;
-  int fp32_lanes = 0;     // FP32 FMA units per SM
-  double clock_hz = 0;    // peak SM clock
-  double fp32_peak = 0;   // theoretical FP32 FLOP/s (no tensor cores): SMs x lanes x 2 x clock
+  int fp32_lanes = 0;    // FP32 FMA units per SM
+  double clock_hz = 0;   // peak SM clock
+  double fp32_peak = 0;  // theoretical FP32 FLOP/s (no tensor cores): SMs x lanes x 2 x clock
 };
 
 // FP32 FMA units per SM: 64 on sm_60, sm_7x and sm_80 (A100), 128 on the others
@@ -282,14 +281,6 @@ inline GpuInfo query_gpu(Context& ctx) {
                                    d.attribute(cuda::device_attributes::compute_capability_minor));
   g.clock_hz = double(d.attribute(cuda::device_attributes::clock_rate)) * 1e3;  // kHz -> Hz
   g.fp32_peak = 2.0 * g.sms * g.fp32_lanes * g.clock_hz;                        // 1 FMA = 2 FLOP
-
-  // measured memcpy bandwidth (read + write), 256 MB
-  const std::size_t n = std::size_t(1) << 26;
-  auto a = ctx.alloc<float>(n), b = ctx.alloc<float>(n);
-  cuda::fill_bytes(ctx.stream, a, 0);
-  Bench bench(ctx);
-  auto t = bench.time([&] { cuda::copy_bytes(ctx.stream, a, b); }, 3, 20);
-  g.memcpy_bw = 2.0 * n * sizeof(float) / t.median_s;
   return g;
 }
 
@@ -308,12 +299,18 @@ inline GpuInfo query_gpu(Context& ctx) {
 //    void poison(Context&);                    fill outputs with garbage
 //    void run(Context&, const Fn&);            call the implementation
 //    std::string verify(Context&);             "" if OK, else an error message
-//    Fn reference();                           CUB (or memcpy) baseline
-//    static const char* reference_name();
+//    Fn reference();                           optional: CUB / cuBLAS baseline,
+//    static const char* reference_name();      both or neither
 // ---------------------------------------------------------------------------
 template <class Case>
 concept ComputeBound = requires(const Case& c) {
   { c.flops() } -> std::convertible_to<double>;
+};
+
+template <class Problem>
+concept HasReference = requires(Problem& p) {
+  { Problem::reference_name() } -> std::convertible_to<const char*>;
+  p.reference();
 };
 
 template <class Problem>
@@ -344,8 +341,7 @@ int run_exercise(int argc, char** argv) {
     std::printf("WARNING: debug build, timings are meaningless (use -DCMAKE_BUILD_TYPE=Release)\n");
 #endif
     std::printf("GPU: %s, %d SMs, L2 %s\n", gpu.name.c_str(), gpu.sms, fmt_bytes(gpu.l2_bytes).c_str());
-    std::printf("DRAM bandwidth: theoretical %.0f GB/s, measured memcpy %.0f GB/s (%.0f%%)\n", gpu.peak_bw / 1e9,
-                gpu.memcpy_bw / 1e9, 100 * gpu.memcpy_bw / gpu.peak_bw);
+    std::printf("DRAM bandwidth: theoretical %.0f GB/s\n", gpu.peak_bw / 1e9);
     if (compute_bound)
       std::printf("FP32 peak (no tensor cores): %.1f TFLOP/s = %d SMs x %d FMA/clock x 2 FLOP x %.2f GHz\n",
                   gpu.fp32_peak / 1e12, gpu.sms, gpu.fp32_lanes, gpu.clock_hz / 1e9);
@@ -354,7 +350,9 @@ int run_exercise(int argc, char** argv) {
     // ---- select implementations
     Problem prob;
     std::vector<std::pair<std::string, Fn>> impls;
-    if (!args.has("no-ref")) impls.emplace_back(std::string("[ref] ") + Problem::reference_name(), prob.reference());
+    const bool use_ref = HasReference<Problem> && !args.has("no-ref");
+    if constexpr (HasReference<Problem>)
+      if (use_ref) impls.emplace_back(std::string("[ref] ") + Problem::reference_name(), prob.reference());
     std::string filter = args.str("impl");
     auto selected = [&](const std::string& n) {
       if (filter.empty()) return true;
@@ -404,21 +402,27 @@ int run_exercise(int argc, char** argv) {
       // Memory-bound problems are measured in GB/s against the DRAM bandwidth,
       // compute-bound ones (Case::flops()) in GFLOP/s against the FP32 peak.
       double work = 0, peak = 0;
+      const char* unit = "GB/s";
+      const char* sol = "[SOL] DRAM roofline";
       if constexpr (compute_bound) {
         work = c.flops();
         peak = gpu.fp32_peak;
+        unit = "GFLOP/s";
+        sol = "[SOL] FP32 peak";
         std::printf("Benchmark: %s, %.1f GFLOP, median of %d runs\n", c.label().c_str(), work / 1e9, iters);
-        std::printf("  %-30s %10s %10s %8s %8s  %s\n", "impl", "time(us)", "GFLOP/s", "%SOL", "vs ref", "check");
-        std::printf("  %-30s %10.1f %10.0f %7.0f%% %8s\n", "[SOL] FP32 peak", work / peak * 1e6, peak / 1e9, 100.0, "");
       } else {
         work = c.bytes();
         peak = gpu.peak_bw;
         std::printf("Benchmark: %s, %s moved, median of %d runs\n", c.label().c_str(), fmt_bytes(work).c_str(), iters);
-        std::printf("  %-30s %10s %10s %8s %8s %8s  %s\n", "impl", "time(us)", "GB/s", "%SOL", "%memcpy", "vs ref",
-                    "check");
-        std::printf("  %-30s %10.1f %10.0f %7.0f%% %8s %8s\n", "[SOL] DRAM roofline", work / peak * 1e6, peak / 1e9,
-                    100.0, "", "");
       }
+      // the "vs ref" column only exists when a reference is run
+      auto vs_col = [&](const char* v) {
+        char buf[32] = "";
+        if (use_ref) std::snprintf(buf, sizeof buf, " %8s", v);
+        return std::string(buf);
+      };
+      std::printf("  %-30s %10s %10s %8s%s  %s\n", "impl", "time(us)", unit, "%SOL", vs_col("vs ref").c_str(), "check");
+      std::printf("  %-30s %10.1f %10.0f %7.0f%%\n", sol, work / peak * 1e6, peak / 1e9, 100.0);
       double ref_t = 0;
       Bench bench(main_ctx);
       for (std::size_t i = 0; i < impls.size(); ++i) {
@@ -429,26 +433,20 @@ int run_exercise(int argc, char** argv) {
         prob.poison(main_ctx);
         auto t = bench.time([&] { prob.run(*ctxs[i], impls[i].second); }, warmup, iters);
         std::string err = prob.verify(main_ctx);  // still correct after many calls?
-        if (i == 0 && !args.has("no-ref")) ref_t = t.median_s;
+        if (i == 0 && use_ref) ref_t = t.median_s;
         double rate = work / t.median_s;  // bytes/s or FLOP/s
         char vs[32] = "";
         if (ref_t > 0) std::snprintf(vs, sizeof vs, "%.2fx", ref_t / t.median_s);
         std::string check = err.empty() ? std::string("ok") : "FAIL: " + err;
-        if constexpr (compute_bound)
-          std::printf("  %-30s %10.1f %10.0f %7.0f%% %8s  %s\n", impls[i].first.c_str(), t.median_s * 1e6, rate / 1e9,
-                      100 * rate / peak, vs, check.c_str());
-        else
-          std::printf("  %-30s %10.1f %10.0f %7.0f%% %7.0f%% %8s  %s\n", impls[i].first.c_str(), t.median_s * 1e6,
-                      rate / 1e9, 100 * rate / peak, 100 * rate / gpu.memcpy_bw, vs, check.c_str());
+        std::printf("  %-30s %10.1f %10.0f %7.0f%%%s  %s\n", impls[i].first.c_str(), t.median_s * 1e6, rate / 1e9,
+                    100 * rate / peak, vs_col(vs).c_str(), check.c_str());
         if (t.runs == 1) std::printf("  %-30s (slow: timed once)\n", "");
       }
       if constexpr (compute_bound)
         std::printf("\n  %%SOL    = achieved FLOP/s / theoretical FP32 peak (CUDA cores, no tensor cores)\n");
       else
-        std::printf(
-            "\n  %%SOL    = achieved bandwidth / theoretical DRAM bandwidth\n"
-            "  %%memcpy = achieved bandwidth / measured device memcpy bandwidth (practical ceiling)\n");
-      std::printf("  vs ref  = speed relative to the [ref] row (>1 means faster than the reference)\n");
+        std::printf("\n  %%SOL    = achieved bandwidth / theoretical DRAM bandwidth\n");
+      if (use_ref) std::printf("  vs ref  = speed relative to the [ref] row (>1 means faster than the reference)\n");
     }
     return 0;
   } catch (std::exception& e) {

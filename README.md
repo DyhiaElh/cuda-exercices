@@ -49,17 +49,17 @@ Correctness (17 cases, each run twice):
   naive                          PASS
 
 Benchmark: n=134217728, 536.87 MB moved, median of 20 runs
-  impl                             time(us)       GB/s     %SOL  %memcpy   vs ref  check
+  impl                             time(us)       GB/s     %SOL   vs ref  check
   [SOL] DRAM roofline                 160.1       3352     100%
-  [ref] cub Reduce::Sum               188.6       2846      85%      97%    1.00x  ok
-  naive                              1013.5        530      16%      18%    0.19x  ok
+  [ref] cub Reduce::Sum               188.6       2846      85%    1.00x  ok
+  naive                              1013.5        530      16%    0.19x  ok
 ```
 
 * **%SOL**: achieved bandwidth / theoretical DRAM bandwidth. Exercises 01 to 05 are memory bound.
   The matrix multiplication is compute bound: it is measured in GFLOP/s, and its %SOL is relative
   to the FP32 peak of the CUDA cores (SMs x FP32 units per SM x 2 x clock, no tensor cores).
-* **%memcpy**: compared to a device-to-device copy, the practical ceiling (~90% of SOL).
-* **vs ref**: speed relative to CUB (or to a plain memcpy for the transpose).
+* **vs ref**: speed relative to the CUB (cuBLAS for the gemm) reference. The transpose has no
+  reference (CUB has none): compare it to %SOL only.
 
 ## Where to start
 
