@@ -95,6 +95,34 @@ REGISTER_VECTOR_ADD("v1", vector_add_v1);
   `|C - ref| <= 1e-5 * sum_p |A[i][p]| * |B[p][j]|`: any fp32 summation order passes,
   TF32 tensor cores do not.
 
+## The context `ctx`
+
+Every implementation gets an `ex::Context& ctx` besides its inputs and outputs
+(defined in `common/harness.cuh`):
+
+| member | what it is |
+|---|---|
+| `ctx.stream` | the stream to launch on: always use it (`cuda::launch(ctx.stream, ...)`) |
+| `ctx.device` | the device (`cuda::device_ref`) |
+| `ctx.pool` | the device memory pool used by `ctx.alloc` |
+| `ctx.num_sms` | number of SMs (132 on H100, 108 on A100) |
+| `ctx.max_threads_per_multiprocessor` | max resident threads per SM (2048 on A100 / H100) |
+| `ctx.alloc<T>(n)` | a fresh device vector of `n` elements, not initialised (stream ordered) |
+| `ctx.scratch<T>(n, slot)` | a persistent scratch buffer, see [Scratch pad](#scratch-pad) |
+
+For example, a grid that fills the GPU exactly once, for a grid-stride loop:
+
+```cpp
+constexpr int threads_per_block = 256;
+const int blocks = ctx.num_sms * (ctx.max_threads_per_multiprocessor / threads_per_block);
+auto config = cuda::make_config(cuda::grid_dims(blocks), cuda::block_dims<threads_per_block>());
+```
+
+Any other device property can be queried from `ctx.device`, e.g.
+`ctx.device.attribute(cuda::device_attributes::max_shared_memory_per_block)`. Each query is
+a driver call and your function is timed: query once (e.g. in a `static` variable), not on
+every call.
+
 ## Scratch pad
 
 For multi-pass algorithms (block partial sums, look-back flags, per-block histograms):
