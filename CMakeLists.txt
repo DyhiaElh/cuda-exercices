@@ -65,7 +65,7 @@ foreach(dir ${EXERCISES})
     endif()
     add_executable(${exe} ${srcs})
     target_include_directories(${exe} PRIVATE ${CMAKE_SOURCE_DIR}/common ${dir})
-    target_link_libraries(${exe} PRIVATE CCCL::CCCL CUDA::cudart CUDA::cuda_driver)
+    target_link_libraries(${exe} PRIVATE CCCL::CCCL CUDA::cudart_static CUDA::cuda_driver)
     set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     # Tile kernels live in kernel_tile.cuh, compiled through a generated .cu
     # with -enable-tile (only that translation unit gets tile codegen).
