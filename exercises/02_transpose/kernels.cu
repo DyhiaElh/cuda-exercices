@@ -38,6 +38,12 @@ struct transpose_kernel {
   __device__ void operator()(Config config, cuda::std::span<const float> in, cuda::std::span<float> out, int rows,
                              int cols) {
     auto idx = cuda::gpu_thread.index(cuda::grid, config);  // 3D index of this thread in the grid
+    auto smem = cuda::dynamic_shared_memory(config);
+    auto j = cuda::gpu_thread.rank(cuda::block, config);
+
+    //int a = j.x, b = j.y;
+
+
     int c = idx.x, r = idx.y;
     if (r < rows && c < cols) out[std::size_t(c) * rows + r] = in[std::size_t(r) * cols + c];
   }
@@ -46,7 +52,7 @@ struct transpose_kernel {
 void transpose(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int rows, int cols) {
   constexpr int bx = 4, by = 32;
   dim3 grid((cols + bx - 1) / bx, (rows + by - 1) / by);
-  auto config = cuda::make_config(cuda::grid_dims(grid), cuda::block_dims<bx, by>());
+  auto config = cuda::make_config(cuda::grid_dims(grid), cuda::block_dims<bx, by>(), cuda::dynamic_shared_memory<float[]>(32));
   cuda::launch(ctx.stream, config, transpose_kernel{}, in, out, rows, cols);
 }
 REGISTER_TRANSPOSE("dyhia", transpose);

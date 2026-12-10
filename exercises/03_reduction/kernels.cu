@@ -45,7 +45,7 @@ struct reduce_kernel {
     }
 
     auto smem = cuda::dynamic_shared_memory(config);
-    int j = cuda::gpu_thread.rank(cuda::block, config);
+    auto j = cuda::gpu_thread.rank(cuda::block, config);
 
     if (j == 0 ) smem[0] = 0.0f;
     //__syncthreads();
