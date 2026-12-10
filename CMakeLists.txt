@@ -30,6 +30,21 @@ if(NOT CCCL_FOUND)
   FetchContent_MakeAvailable(CCCL)
 endif()
 
+# CUDA Tile C++ (__tile_global__ kernels): needs the CUDA Toolkit >= 13.3 and
+# a GPU >= sm_80.  For now only exercises/01_vector_add/kernel_tile.cuh.
+option(ENABLE_TILE "Also build the CUDA Tile kernels (CUDA >= 13.3)" OFF)
+if(ENABLE_TILE)
+  if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 13.3)
+    message(FATAL_ERROR "ENABLE_TILE needs the CUDA Toolkit >= 13.3 (found ${CMAKE_CUDA_COMPILER_VERSION})")
+  endif()
+  foreach(arch ${CMAKE_CUDA_ARCHITECTURES})
+    if(arch MATCHES "^([0-9]+)" AND CMAKE_MATCH_1 LESS 80)
+      message(FATAL_ERROR "ENABLE_TILE needs CMAKE_CUDA_ARCHITECTURES >= 80 (got ${arch})")
+    endif()
+  endforeach()
+  message(STATUS "CUDA Tile enabled (CUDA ${CMAKE_CUDA_COMPILER_VERSION})")
+endif()
+
 add_compile_options(
   "$<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda;--expt-relaxed-constexpr>"
   # Debug: device debug info (-G), assert() enabled in kernels
@@ -52,6 +67,14 @@ foreach(dir ${EXERCISES})
     target_include_directories(${exe} PRIVATE ${CMAKE_SOURCE_DIR}/common ${dir})
     target_link_libraries(${exe} PRIVATE CCCL::CCCL CUDA::cudart CUDA::cuda_driver)
     set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    # Tile kernels live in kernel_tile.cuh, compiled through a generated .cu
+    # with -enable-tile (only that translation unit gets tile codegen).
+    if(ENABLE_TILE AND EXISTS "${dir}/kernel_tile.cuh" AND exe STREQUAL "vector_add")
+      set(tile_tu "${CMAKE_BINARY_DIR}/tile/${exe}_tile.cu")
+      file(CONFIGURE OUTPUT "${tile_tu}" CONTENT "#include \"kernel_tile.cuh\"\n")
+      target_sources(${exe} PRIVATE "${tile_tu}")
+      set_source_files_properties("${tile_tu}" PROPERTIES COMPILE_OPTIONS "-enable-tile")
+    endif()
     if(exe STREQUAL "gemm")
       target_link_libraries(${exe} PRIVATE CUDA::cublas)  # cublasSgemm reference
     endif()
