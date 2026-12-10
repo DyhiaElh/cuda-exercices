@@ -31,7 +31,8 @@ if(NOT CCCL_FOUND)
 endif()
 
 # CUDA Tile C++ (__tile_global__ kernels): needs the CUDA Toolkit >= 13.3 and
-# a GPU >= sm_80.  For now only exercises/01_vector_add/kernel_tile.cuh.
+# a GPU >= sm_80.  Tile kernels go in files named *tile*.cuh inside an
+# exercise folder (e.g. exercises/03_reduction/kernel_tile.cuh).
 option(ENABLE_TILE "Also build the CUDA Tile kernels (CUDA >= 13.3)" OFF)
 if(ENABLE_TILE)
   if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 13.3)
@@ -67,13 +68,18 @@ foreach(dir ${EXERCISES})
     target_include_directories(${exe} PRIVATE ${CMAKE_SOURCE_DIR}/common ${dir})
     target_link_libraries(${exe} PRIVATE CCCL::CCCL CUDA::cudart_static CUDA::cuda_driver)
     set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-    # Tile kernels live in kernel_tile.cuh, compiled through a generated .cu
-    # with -enable-tile (only that translation unit gets tile codegen).
-    if(ENABLE_TILE AND EXISTS "${dir}/kernel_tile.cuh" AND exe STREQUAL "vector_add")
-      set(tile_tu "${CMAKE_BINARY_DIR}/tile/${exe}_tile.cu")
-      file(CONFIGURE OUTPUT "${tile_tu}" CONTENT "#include \"kernel_tile.cuh\"\n")
-      target_sources(${exe} PRIVATE "${tile_tu}")
-      set_source_files_properties("${tile_tu}" PROPERTIES COMPILE_OPTIONS "-enable-tile")
+    # Tile kernels: every *tile*.cuh of the folder is compiled through its own
+    # generated .cu with -enable-tile (only those translation units get tile
+    # codegen; the other files are untouched).
+    if(ENABLE_TILE)
+      file(GLOB tile_srcs CONFIGURE_DEPENDS "${dir}/*tile*.cuh")
+      foreach(tile_src ${tile_srcs})
+        get_filename_component(tile_name ${tile_src} NAME_WE)
+        set(tile_tu "${CMAKE_BINARY_DIR}/tile/${exe}/${tile_name}.cu")
+        file(CONFIGURE OUTPUT "${tile_tu}" CONTENT "#include \"${tile_src}\"\n")
+        target_sources(${exe} PRIVATE "${tile_tu}")
+        set_source_files_properties("${tile_tu}" PROPERTIES COMPILE_OPTIONS "-enable-tile")
+      endforeach()
     endif()
     if(exe STREQUAL "gemm")
       target_link_libraries(${exe} PRIVATE CUDA::cublas)  # cublasSgemm reference

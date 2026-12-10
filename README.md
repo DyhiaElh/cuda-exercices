@@ -24,8 +24,11 @@ cmake -B build            # builds for the GPU of this machine
 cmake --build build -j
 ```
 
-CUDA Tile kernels (`exercises/01_vector_add/kernel_tile.cuh`, CUDA Toolkit >= 13.3, GPU >= sm_80):
-`cmake -B build -DENABLE_TILE=ON`. They are registered and compared like the other versions.
+CUDA Tile kernels (CUDA Toolkit >= 13.3, GPU >= sm_80): `cmake -B build -DENABLE_TILE=ON`.
+Put them in any file named `*tile*.cuh` in an exercise folder (see
+`exercises/01_vector_add/kernel_tile.cuh`), with the same signature and `REGISTER_...` macro as
+the other versions: they are checked and compared the same way. Re-run `cmake -B build` after
+adding such a file.
 
 No GPU on the machine where you build? Give the architecture: `-DCMAKE_CUDA_ARCHITECTURES=90`
 (H100), `80` (A100), `89` (RTX 40xx), ...
