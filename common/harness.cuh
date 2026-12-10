@@ -331,8 +331,8 @@ int run_exercise(int argc, char** argv) {
     }
     const bool do_check = !args.has("bench-only");
     const bool do_bench = !args.has("check-only");
-    const int iters = int(args.get("iters", 20));
-    const int warmup = int(args.get("warmup", 3));
+    const int iters = int(args.get("iters", 50));
+    const int warmup = int(args.get("warmup", 10));
 
     cuda::device_ref dev = cuda::devices[0];
     cuda::stream stream{dev};
@@ -425,7 +425,7 @@ int run_exercise(int argc, char** argv) {
         return std::string(buf);
       };
       std::printf("  %-30s %10s %10s %8s%s  %s\n", "impl", "time(us)", unit, "%SOL", vs_col("vs ref").c_str(), "check");
-      std::printf("  %-30s %10.1f %10.0f %7.0f%%\n", sol, work / peak * 1e6, peak / 1e9, 100.0);
+      std::printf("  %-30s %10.1f %10.0f %7.2f%%\n", sol, work / peak * 1e6, peak / 1e9, 100.0);
       double ref_t = 0;
       Bench bench(main_ctx);
       for (std::size_t i = 0; i < impls.size(); ++i) {
@@ -441,7 +441,7 @@ int run_exercise(int argc, char** argv) {
         char vs[32] = "";
         if (ref_t > 0) std::snprintf(vs, sizeof vs, "%.2fx", ref_t / t.median_s);
         std::string check = err.empty() ? std::string("ok") : "FAIL: " + err;
-        std::printf("  %-30s %10.1f %10.0f %7.0f%%%s  %s\n", impls[i].first.c_str(), t.median_s * 1e6, rate / 1e9,
+        std::printf("  %-30s %10.1f %10.0f %7.2f%%%s  %s\n", impls[i].first.c_str(), t.median_s * 1e6, rate / 1e9,
                     100 * rate / peak, vs_col(vs).c_str(), check.c_str());
         if (t.runs == 1) std::printf("  %-30s (slow: timed once)\n", "");
       }
