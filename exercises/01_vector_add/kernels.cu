@@ -19,8 +19,10 @@ struct vector_add_naive_kernel {
   template <class Config>
   __device__ void operator()(Config config, cuda::std::span<const float> a, cuda::std::span<const float> b,
                              cuda::std::span<float> c) {
-    auto tid_g = cuda::gpu_thread.rank(cuda::grid, config);  // classic CUDA: int tid_g = blockIdx.x * blockDim.x + threadIdx.x;
-    if (tid_g < c.size()) c[tid_g] = a[tid_g] + b[tid_g];    // classic CUDA: if (tid_g < n) c[tid_g] = a[tid_g] + b[tid_g];
+    // classic CUDA: int tid_g = blockIdx.x * blockDim.x + threadIdx.x;
+    auto tid_g = cuda::gpu_thread.rank(cuda::grid, config);
+    // classic CUDA: if (tid_g < n) c[tid_g] = a[tid_g] + b[tid_g];
+    if (tid_g < c.size()) c[tid_g] = a[tid_g] + b[tid_g];
   }
 };
 
