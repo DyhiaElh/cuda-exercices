@@ -30,9 +30,10 @@ cmake --build build -j
 ```
 
 CUDA Tile kernels (CUDA Toolkit >= 13.3, GPU >= sm_80): `cmake -B build -DENABLE_TILE=ON`.
-Every exercise has a `kernel_tile.cuh` with a naive tile version: write yours there (or in any
-file named `*tile*.cuh` in the exercise folder), with the same signature and `REGISTER_...`
-macro as the other versions: they are checked and compared the same way. Re-run
+Every exercise has a `kernel_tile.cuh` with an empty `tile` placeholder (it compiles, runs, and
+fails the check until you write it). Write your tile kernels there (or in any file named
+`*tile*.cuh` in the exercise folder), with the same signature and `REGISTER_...` macro as the
+other versions: they are checked and compared the same way. Re-run
 `cmake -B build` after adding such a file.
 
 No GPU on the machine where you build? Give the architecture: `-DCMAKE_CUDA_ARCHITECTURES=90`
