@@ -8,6 +8,7 @@
 #include <cuda/algorithm>
 #include <cuda/buffer>
 #include <cuda/devices>
+#include <cuda/hierarchy>  // cuda::grid, cuda::block, cuda::warp, cuda::gpu_thread
 #include <cuda/launch>
 #include <cuda/memory_pool>
 #include <cuda/std/span>
