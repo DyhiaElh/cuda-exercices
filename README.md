@@ -203,3 +203,6 @@ pip install pre-commit
 pre-commit install            # runs the hooks on every git commit from now on
 pre-commit run --all-files    # optional: clean up the existing files once
 ```
+
+The same hooks run on GitHub (`.github/workflows/pre-commit.yml`) for every push and pull
+request: a red check means `pre-commit run --all-files` would change something.
