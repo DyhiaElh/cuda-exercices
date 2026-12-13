@@ -23,7 +23,8 @@ __tile_global__ void histogram_tile_naive_kernel(float* in, unsigned* hist, int 
 
   auto x = in_view.load_masked(ct::view_padding_nan_t{}, bid);  // NaN past n: never in [0, 1)
   auto valid = (x >= 0.f) && (x < 1.f);
-  auto bin = ct::element_cast<int>(ct::select(valid, x, 0.f) * float(nbins));
+  auto x_valid = ct::select(valid, x, ct::zeros<decltype(x)>());  // both branches must have the same tile type
+  auto bin = ct::element_cast<int>(x_valid * float(nbins));
   ct::atomic_add_masked(hist + bin, ct::full<ones_tile>(1u), valid, ct::memory_order_relaxed_t{},
                         ct::thread_scope_device_t{});
 }
