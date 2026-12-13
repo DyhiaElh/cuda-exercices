@@ -1,6 +1,16 @@
 // Test bed for exercise 03 (you do not need to edit this file).
 #include "problem.cuh"
 
+#include <cublas_v2.h>
+
+namespace {
+
+void cublas_check(cublasStatus_t s, const char* what) {
+  if (s != CUBLAS_STATUS_SUCCESS) throw std::runtime_error(std::string(what) + ": " + cublasGetStatusString(s));
+}
+
+}  // namespace
+
 struct Transpose {
   using Fn = TransposeFn;
   struct Case {
@@ -8,8 +18,14 @@ struct Transpose {
     std::string label() const { return std::to_string(ny) + "x" + std::to_string(nx); }
     double bytes() const { return 2.0 * ny * nx * sizeof(float); }
   };
-  // There is no transpose in CUB: no reference, compare to %SOL only.
   static const char* name() { return "03 matrix transpose"; }
+  static const char* reference_name() { return "cublasSgeam"; }
+
+  cublasHandle_t handle{};
+  Transpose() { cublas_check(cublasCreate(&handle), "cublasCreate"); }
+  ~Transpose() { cublasDestroy(handle); }
+  Transpose(const Transpose&) = delete;
+  Transpose& operator=(const Transpose&) = delete;
 
   std::vector<Case> check_cases() {
     return {{1, 1},   {1, 1000},  {1000, 1},  {2, 3},       {31, 33},     {32, 32},    {33, 31},
@@ -40,6 +56,18 @@ struct Transpose {
         return "out[" + std::to_string(i / cs.ny) + "][" + std::to_string(i % cs.ny) + "] = " + std::to_string(h[i]) +
                ", expected " + std::to_string(ref[i]);
     return "";
+  }
+
+  // cuBLAS is column-major: row-major `in` (ny x nx) is a column-major nx x ny matrix A (lda = nx),
+  // row-major `out` (nx x ny) a column-major ny x nx matrix C (ldc = ny).  C = 1 * A^T + 0 * C.
+  Fn reference() {
+    return [this](ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int ny, int nx) {
+      const float one = 1.f, zero = 0.f;
+      cublas_check(cublasSetStream(handle, ctx.stream.get()), "cublasSetStream");
+      cublas_check(cublasSgeam(handle, CUBLAS_OP_T, CUBLAS_OP_N, ny, nx, &one, in.data(), nx, &zero, out.data(), ny,
+                               out.data(), ny),
+                   "cublasSgeam");
+    };
   }
 };
 

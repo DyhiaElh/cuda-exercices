@@ -90,8 +90,8 @@ foreach(dir ${EXERCISES})
         set_source_files_properties("${tile_tu}" PROPERTIES COMPILE_OPTIONS "-enable-tile")
       endforeach()
     endif()
-    if(exe STREQUAL "gemm")
-      target_link_libraries(${exe} PRIVATE CUDA::cublas)  # cublasSgemm reference
+    if(exe STREQUAL "gemm" OR exe STREQUAL "transpose")
+      target_link_libraries(${exe} PRIVATE CUDA::cublas)  # cublasSgemm / cublasSgeam references
     endif()
   endif()
 endforeach()

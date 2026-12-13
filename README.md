@@ -3,7 +3,7 @@
 Seven classic GPU patterns, written in modern CUDA C++ (CCCL runtime: `cuda::launch`,
 `cuda::device_buffer`, `cuda::std::span`, no raw `cudaMalloc`), each with a test bed
 that checks your kernels on awkward sizes and benchmarks them against the GPU's
-speed of light (SOL) and against CUB (cuBLAS for the matrix multiplication).
+speed of light (SOL) and against CUB (cuBLAS for the 2D transpose and the matrix multiplication).
 
 | # | exercise | level | file to edit |
 |---|----------|-------|--------------|
@@ -29,15 +29,20 @@ cmake -B build            # builds for the GPU of this machine
 cmake --build build -j
 ```
 
-CUDA Tile kernels (CUDA Toolkit >= 13.3, GPU >= sm_80): `cmake -B build -DENABLE_TILE=ON`.
-Every exercise has a `kernel_tile.cuh` with an empty `tile` placeholder (it compiles, runs, and
-fails the check until you write it). Write your tile kernels there (or in any file named
-`*tile*.cuh` in the exercise folder), with the same signature and `REGISTER_...` macro as the
-other versions: they are checked and compared the same way. Re-run
-`cmake -B build` after adding such a file.
+With CUDA Tile kernels (CUDA Toolkit >= 13.3, GPU >= sm_80):
 
-No GPU on the machine where you build? Give the architecture: `-DCMAKE_CUDA_ARCHITECTURES=90`
-(H100), `80` (A100), `89` (RTX 40xx), ...
+```bash
+cmake -B build -DENABLE_TILE=ON
+cmake --build build -j
+```
+
+For another GPU than the one of this machine (or a machine without GPU), give its architecture
+(`90` H100, `80` A100, `89` RTX 40xx / RTX 6000 Ada, ...):
+
+```bash
+cmake -B build -DCMAKE_CUDA_ARCHITECTURES=90
+cmake --build build -j
+```
 
 ## Run
 
@@ -55,25 +60,11 @@ Other options: `--n N` (problem size), `--ny --nx` (transpose), `--bins B` (hist
 `--nz --ny --nx` (3D transpose, default 512 each),
 `--iters N`, `--warmup N`, `--no-ref`.
 
-Example output:
-
-```
-Correctness (17 cases, each run twice):
-  [ref] cub Reduce::Sum          PASS
-  naive                          PASS
-
-Benchmark: n=134217728, 536.87 MB moved, median of 20 runs
-  impl                             time(us)       GB/s     %SOL   vs ref  check
-  [SOL] DRAM roofline                 160.1       3352     100%
-  [ref] cub Reduce::Sum               188.6       2846      85%    1.00x  ok
-  naive                              1013.5        530      16%    0.19x  ok
-```
-
 * **%SOL**: achieved bandwidth / theoretical DRAM bandwidth. All exercises except 06 are memory bound.
   The matrix multiplication is compute bound: it is measured in GFLOP/s, and its %SOL is relative
   to the FP32 peak of the CUDA cores (SMs x FP32 units per SM x 2 x clock, no tensor cores).
-* **vs ref**: speed relative to the CUB (cuBLAS for the gemm) reference. The transposes have no
-  reference (CUB has none): compare it to %SOL only.
+* **vs ref**: speed relative to the reference (CUB, cuBLAS for the 2D transpose and the gemm). The
+  3D transpose has no reference: compare it to %SOL only.
 
 ## Where to start
 
@@ -83,17 +74,12 @@ Benchmark: n=134217728, 536.87 MB moved, median of 20 runs
 
 ```cpp
 void vector_add_v1(ex::Context& ctx, const ex::fvec& a, const ex::fvec& b, ex::fvec& c) {
-  auto config = cuda::distribute<256>(int(c.size()));
+  constexpr int block_dim = 256;
+  auto config = cuda::distribute<block_dim>(int(c.size()));
   cuda::launch(ctx.stream, config, my_kernel{}, a, b, c);   // buffers become spans in the kernel
 }
 REGISTER_VECTOR_ADD("v1", vector_add_v1);
 ```
-
-3. Rebuild and run: every registered version is checked and benchmarked side by side.
-   Keep your old versions to see your progress. You can also add new `.cu` files to the
-   exercise folder (re-run `cmake -B build` once so they are picked up).
-4. Then move on to 02, 03, ... The `problem.cuh` of each exercise states exactly what
-   must be computed.
 
 ## Naming conventions
 
