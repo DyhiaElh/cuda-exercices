@@ -19,18 +19,18 @@ struct vector_add_naive_kernel {
   template <class Config>
   __device__ void operator()(Config config, cuda::std::span<const float> a, cuda::std::span<const float> b,
                              cuda::std::span<float> c) {
-    auto i = cuda::gpu_thread.rank(cuda::grid, config);  // classic CUDA: int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < c.size()) c[i] = a[i] + b[i];                // classic CUDA: if (i < n) c[i] = a[i] + b[i];
+    auto tid_g = cuda::gpu_thread.rank(cuda::grid, config);  // classic CUDA: int tid_g = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid_g < c.size()) c[tid_g] = a[tid_g] + b[tid_g];    // classic CUDA: if (tid_g < n) c[tid_g] = a[tid_g] + b[tid_g];
   }
 };
 
 void vector_add_naive(ex::Context& ctx, const ex::fvec& a, const ex::fvec& b, ex::fvec& c) {
-  constexpr int threads_per_block = 13;
-  auto config = cuda::distribute<threads_per_block>(int(c.size()));
-  // classic CUDA: int num_blocks = (n + threads_per_block - 1) / threads_per_block;
+  constexpr int block_dim = 13;  // threads per block
+  auto config = cuda::distribute<block_dim>(int(c.size()));
+  // classic CUDA: int num_blocks = (n + block_dim - 1) / block_dim;
 
   cuda::launch(ctx.stream, config, vector_add_naive_kernel{}, a, b, c);
-  // classic CUDA: vector_add_naive_kernel<<<num_blocks, threads_per_block, 0, stream>>>(a_ptr, b_ptr, c_ptr, n);
+  // classic CUDA: vector_add_naive_kernel<<<num_blocks, block_dim, 0, stream>>>(a_ptr, b_ptr, c_ptr, n);
 }
 REGISTER_VECTOR_ADD("naive", vector_add_naive);
 

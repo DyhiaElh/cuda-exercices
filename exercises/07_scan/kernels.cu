@@ -17,16 +17,17 @@
 struct scan_naive_kernel {
   template <class Config>
   __device__ void operator()(Config config, cuda::std::span<const float> in, cuda::std::span<float> out) {
-    auto i = cuda::gpu_thread.rank(cuda::grid, config);
-    if (i >= in.size()) return;
+    auto tid_g = cuda::gpu_thread.rank(cuda::grid, config);
+    if (tid_g >= in.size()) return;
     float sum = 0.f;
-    for (std::size_t j = 0; j <= i; ++j) sum += in[j];
-    out[i] = sum;
+    for (std::size_t i = 0; i <= tid_g; ++i) sum += in[i];
+    out[tid_g] = sum;
   }
 };
 
 void scan_naive(ex::Context& ctx, const ex::fvec& in, ex::fvec& out) {
-  auto config = cuda::distribute<13>(int(in.size()));
+  constexpr int block_dim = 13;
+  auto config = cuda::distribute<block_dim>(int(in.size()));
   cuda::launch(ctx.stream, config, scan_naive_kernel{}, in, out);
 }
 REGISTER_SCAN("naive", scan_naive);

@@ -10,7 +10,7 @@ speed of light (SOL) and against CUB (cuBLAS for the matrix multiplication).
 | 01 | vector add `c = a + b` | easy | `exercises/01_vector_add/kernels.cu` |
 | 02 | reduction (sum) | medium | `exercises/02_reduction/kernels.cu` |
 | 03 | 2D matrix transpose | medium | `exercises/03_transpose/kernels.cu` |
-| 04 | 3D transpose `out[k][j][i] = in[i][j][k]` | medium | `exercises/04_transpose3d/kernels.cu` |
+| 04 | 3D transpose `out[ix][iy][iz] = in[iz][iy][ix]` | medium | `exercises/04_transpose3d/kernels.cu` |
 | 05 | histogram | medium | `exercises/05_histogram/kernels.cu` |
 | 06 | matrix multiplication (SGEMM) `C = A * B` | hard | `exercises/06_gemm/kernels.cu` |
 | 07 | inclusive scan (prefix sum) | extra hard | `exercises/07_scan/kernels.cu` |
@@ -46,12 +46,12 @@ No GPU on the machine where you build? Give the architecture: `-DCMAKE_CUDA_ARCH
 ./build/bin/scan --impl v1,v2     # skip the (very slow) naive version
 ./build/bin/histogram --skew 0.9  # 90% of the samples in one bin
 ./build/bin/gemm --m 2048 --n 2048 --k 2048
-./build/bin/transpose3d --n0 256 --n1 256 --n2 1024
+./build/bin/transpose3d --nz 256 --ny 256 --nx 1024
 ```
 
-Other options: `--n N` (problem size), `--rows R --cols C` (transpose), `--bins B` (histogram),
+Other options: `--n N` (problem size), `--ny --nx` (transpose), `--bins B` (histogram),
 `--m M --n N --k K` (gemm, default 4096 each),
-`--n0 --n1 --n2` (3D transpose, default 512 each),
+`--nz --ny --nx` (3D transpose, default 512 each),
 `--iters N`, `--warmup N`, `--no-ref`.
 
 Example output:
@@ -94,6 +94,22 @@ REGISTER_VECTOR_ADD("v1", vector_add_v1);
 4. Then move on to 02, 03, ... The `problem.cuh` of each exercise states exactly what
    must be computed.
 
+## Naming conventions
+
+| name | meaning |
+|---|---|
+| `block_dim` (`block_dim_x`, `block_dim_y`) | threads per block |
+| `num_blocks` | blocks in the grid |
+| `tid_g` | thread index in the grid: `cuda::gpu_thread.rank(cuda::grid, config)` (or `.index` in 2D/3D) |
+| `tid_b` | thread index in the block: `cuda::gpu_thread.rank(cuda::block, config)` |
+| `tid_w` | thread index in the warp (lane): `cuda::gpu_thread.rank(cuda::warp)` |
+| `bid` | block index in the grid: `cuda::block.rank(cuda::grid, config)` |
+| `wid_b` | warp index in the block: `cuda::warp.rank(cuda::block)` |
+| `nthreads_g` | threads in the grid (grid-stride step): `cuda::gpu_thread.count(cuda::grid, config)` |
+| `i` | element index, e.g. `for (auto i = tid_g; i < n; i += nthreads_g)` |
+| `smem_...` | shared memory: `smem_tile`, `smem_sum`, ... |
+| `nx, ny, nz` / `ix, iy, iz` | array sizes / indices, `x` is the contiguous dimension |
+
 ## What the test bed checks
 
 * Many sizes: 1, 2, 31, 33, 257, 1025, 10 000 019, non-square and 1xN matrices, 1 bin,
@@ -126,9 +142,9 @@ Every implementation gets an `ex::Context& ctx` besides its inputs and outputs
 For example, a grid that fills the GPU exactly once, for a grid-stride loop:
 
 ```cpp
-constexpr int threads_per_block = 256;
-const int blocks = ctx.num_sms * (ctx.max_threads_per_multiprocessor / threads_per_block);
-auto config = cuda::make_config(cuda::grid_dims(blocks), cuda::block_dims<threads_per_block>());
+constexpr int block_dim = 256;  // threads per block
+const int num_blocks = ctx.num_sms * (ctx.max_threads_per_multiprocessor / block_dim);
+auto config = cuda::make_config(cuda::grid_dims(num_blocks), cuda::block_dims<block_dim>());
 ```
 
 Any other device property can be queried from `ctx.device`, e.g.

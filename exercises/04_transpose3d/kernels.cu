@@ -1,40 +1,40 @@
 // =============================================================================
-//  Exercise 04 — 3D transpose:   out[i2][i1][i0] = in[i0][i1][i2]
+//  Exercise 04 — 3D transpose:   out[ix][iy][iz] = in[iz][iy][ix]
 //
-//  `in` is n0 x n1 x n2 (row-major), `out` is n2 x n1 x n0 (row-major).
+//  `in` is nz x ny x nx (row-major), `out` is nx x ny x nz (row-major).
 //
 //  Signature:
-//      void my_impl(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int n0, int n1, int n2);
+//      void my_impl(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int nz, int ny, int nx);
 //  Register with REGISTER_TRANSPOSE3D("name", my_impl).  Add as many as you like.
 // =============================================================================
 #include "problem.cuh"
 
 #include <cuda/std/mdspan>
 
-// ---------------------------------------------------------------------------
-//  naive: one thread per element, 3D grid over the input (x along i2)
-// ---------------------------------------------------------------------------
 using cube_view = cuda::std::mdspan<float, cuda::std::dextents<std::size_t, 3>>;  // row-major 3D view
 using const_cube_view = cuda::std::mdspan<const float, cuda::std::dextents<std::size_t, 3>>;
 
+// ---------------------------------------------------------------------------
+//  naive: one thread per element, 3D grid over the input (x along ix)
+// ---------------------------------------------------------------------------
 struct transpose3d_naive_kernel {
   template <class Config>
   __device__ void operator()(Config config, cuda::std::span<const float> in_span, cuda::std::span<float> out_span,
-                             int n0, int n1, int n2) {
-    const_cube_view in(in_span.data(), n0, n1, n2);  // in(i0, i1, i2)
-    cube_view out(out_span.data(), n2, n1, n0);      // out(i2, i1, i0)
+                             int nz, int ny, int nx) {
+    const_cube_view in(in_span.data(), nz, ny, nx);  // in(iz, iy, ix)
+    cube_view out(out_span.data(), nx, ny, nz);      // out(ix, iy, iz)
 
-    auto idx = cuda::gpu_thread.index(cuda::grid, config);  // 3D index of this thread in the grid
-    const int i0 = idx.z, i1 = idx.y, i2 = idx.x;
-    if (i0 < n0 && i1 < n1 && i2 < n2) out(i2, i1, i0) = in(i0, i1, i2);
+    auto tid_g = cuda::gpu_thread.index(cuda::grid, config);  // 3D index of this thread in the grid
+    const int ix = tid_g.x, iy = tid_g.y, iz = tid_g.z;
+    if (iz < nz && iy < ny && ix < nx) out(ix, iy, iz) = in(iz, iy, ix);
   }
 };
 
-void transpose3d_naive(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int n0, int n1, int n2) {
-  constexpr int bx = 13, by = 13;
-  dim3 grid((n2 + bx - 1) / bx, (n1 + by - 1) / by, n0);
-  auto config = cuda::make_config(cuda::grid_dims(grid), cuda::block_dims<bx, by>());
-  cuda::launch(ctx.stream, config, transpose3d_naive_kernel{}, in, out, n0, n1, n2);
+void transpose3d_naive(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int nz, int ny, int nx) {
+  constexpr int block_dim_x = 13, block_dim_y = 13;
+  dim3 grid((nx + block_dim_x - 1) / block_dim_x, (ny + block_dim_y - 1) / block_dim_y, nz);
+  auto config = cuda::make_config(cuda::grid_dims(grid), cuda::block_dims<block_dim_x, block_dim_y>());
+  cuda::launch(ctx.stream, config, transpose3d_naive_kernel{}, in, out, nz, ny, nx);
 }
 REGISTER_TRANSPOSE3D("naive", transpose3d_naive);
 

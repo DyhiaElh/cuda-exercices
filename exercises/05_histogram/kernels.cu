@@ -17,9 +17,9 @@
 struct histogram_naive_kernel {
   template <class Config>
   __device__ void operator()(Config config, cuda::std::span<const float> in, cuda::std::span<unsigned> hist) {
-    auto i = cuda::gpu_thread.rank(cuda::grid, config);
-    if (i >= in.size()) return;
-    float x = in[i];
+    auto tid_g = cuda::gpu_thread.rank(cuda::grid, config);
+    if (tid_g >= in.size()) return;
+    float x = in[tid_g];
     if (x >= 0.f && x < 1.f) {
       int b = int(x * hist.size());
       cuda::atomic_ref<unsigned, cuda::thread_scope_device>(hist[b]).fetch_add(1, cuda::memory_order_relaxed);
@@ -29,7 +29,8 @@ struct histogram_naive_kernel {
 
 void histogram_naive(ex::Context& ctx, const ex::fvec& in, ex::dvec<unsigned>& hist) {
   cuda::fill_bytes(ctx.stream, hist, 0);  // hist holds garbage on entry
-  auto config = cuda::distribute<13>(int(in.size()));
+  constexpr int block_dim = 13;
+  auto config = cuda::distribute<block_dim>(int(in.size()));
   cuda::launch(ctx.stream, config, histogram_naive_kernel{}, in, hist);
 }
 REGISTER_HISTOGRAM("naive", histogram_naive);
