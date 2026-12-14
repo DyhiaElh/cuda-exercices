@@ -176,11 +176,14 @@ Always measure with the default (Release) build, `./build/bin/...`.
 To understand *why* a kernel is slow, profile it with Nsight Compute:
 
 ```bash
-ncu --set full -o v1 ./build/bin/reduction --bench-only --impl v1 --iters 1 --warmup 0
+ncu --set full --import-source yes -o v1 ./build/bin/reduction --bench-only --impl v1 --iters 1 --warmup 0
 ncu-ui v1.ncu-rep     # or: ncu --import v1.ncu-rep --page details
 ```
 
 Look at the memory throughput (% of peak DRAM), occupancy and warp stall reasons.
+`--import-source yes` stores your `.cu` files in the report (the Release build already
+has `-lineinfo`): in `ncu-ui`, the **Source** page then shows per-line stalls and
+memory traffic next to your code, even on another machine.
 
 ## pre-commit
 
