@@ -34,36 +34,37 @@ REGISTER_REDUCE("naive", reduce_naive);
 // ---------------------------------------------------------------------------
 //  TODO: your versions
 // ---------------------------------------------------------------------------
-struct reduce_kernel {
+struct reduce_dyhia_kernel {
   template <class Config>
   __device__ void operator()(Config config, cuda::std::span<const float> in, cuda::std::span<float> out) {
-
     float thread_sum = 0.0f;
-    auto i = cuda::gpu_thread.rank(cuda::grid, config);
-    const auto stride = cuda::gpu_thread.count(cuda::grid, config);
-    for (size_t t = i; t < in.size(); t += stride) {
-        thread_sum += (in[t]);
+    auto tid_g = cuda::gpu_thread.rank(cuda::grid, config);
+    const auto nthreads_g = cuda::gpu_thread.count(cuda::grid, config);
+    for (size_t i = tid_g; i < in.size(); i += nthreads_g) {
+      thread_sum += (in[i]);
     }
 
-    auto smem = cuda::dynamic_shared_memory(config);
-    auto j = cuda::gpu_thread.rank(cuda::block, config);
+    auto smem_sum = cuda::dynamic_shared_memory(config);
+    auto tid_b = cuda::gpu_thread.rank(cuda::block, config);
 
-    if (j == 0 ) smem[0] = 0.0f;
+    if (tid_b == 0) smem_sum[0] = 0.0f;
     //__syncthreads();
-    cuda::atomic_ref<float, cuda::thread_scope_block> (smem[0]).fetch_add(thread_sum);
+    cuda::atomic_ref<float, cuda::thread_scope_block>(smem_sum[0]).fetch_add(thread_sum);
     __syncthreads();
 
-    if ( j == 0) {
+    if (tid_b == 0) {
       cuda::atomic_ref<float, cuda::thread_scope_device> result(out[0]);
-      result.fetch_add(smem[0]);
-    }           
+      result.fetch_add(smem_sum[0]);
+    }
   }
 };
 
-void reduce(ex::Context& ctx, const ex::fvec& in, ex::fvec& out) {
+void reduce_dyhia(ex::Context& ctx, const ex::fvec& in, ex::fvec& out) {
   cuda::fill_bytes(ctx.stream, out, 0);  // out[0] = 0.f  (out holds garbage on entry)
- // constexpr int threads_per_block = 128;
-  auto config = cuda::make_config(cuda::grid_dims(256), cuda::block_dims<512>(), cuda::dynamic_shared_memory<float[]>(512));
-  cuda::launch(ctx.stream, config, reduce_kernel{}, in, out);
+  // constexpr int block_dim = 128;
+  constexpr int num_blocks = 256, block_dim = 512;
+  auto config = cuda::make_config(cuda::grid_dims(num_blocks), cuda::block_dims<block_dim>(),
+                                  cuda::dynamic_shared_memory<float[]>(512));
+  cuda::launch(ctx.stream, config, reduce_dyhia_kernel{}, in, out);
 }
-REGISTER_REDUCE("dyhia_ada", reduce);
+REGISTER_REDUCE("dyhia_ada", reduce_dyhia);

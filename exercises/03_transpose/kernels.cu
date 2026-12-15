@@ -41,26 +41,26 @@ REGISTER_TRANSPOSE("naive", transpose_naive);
 // ---------------------------------------------------------------------------
 //  TODO: your versions
 // ---------------------------------------------------------------------------
-struct transpose_kernel {
+struct transpose_dyhia_kernel {
   template <class Config>
-  __device__ void operator()(Config config, cuda::std::span<const float> in, cuda::std::span<float> out, int rows,
-                             int cols) {
-    auto idx = cuda::gpu_thread.index(cuda::grid, config);  // 3D index of this thread in the grid
-    auto smem = cuda::dynamic_shared_memory(config);
-    auto j = cuda::gpu_thread.rank(cuda::block, config);
+  __device__ void operator()(Config config, cuda::std::span<const float> in, cuda::std::span<float> out, int ny,
+                             int nx) {
+    auto tid_g = cuda::gpu_thread.index(cuda::grid, config);  // 3D index of this thread in the grid
+    auto smem_tile = cuda::dynamic_shared_memory(config);
+    auto tid_b = cuda::gpu_thread.rank(cuda::block, config);
 
-    //int a = j.x, b = j.y;
+    // int a = tid_b.x, b = tid_b.y;
 
-
-    int c = idx.x, r = idx.y;
-    if (r < rows && c < cols) out[std::size_t(c) * rows + r] = in[std::size_t(r) * cols + c];
+    int ix = tid_g.x, iy = tid_g.y;
+    if (iy < ny && ix < nx) out[std::size_t(ix) * ny + iy] = in[std::size_t(iy) * nx + ix];
   }
 };
 
-void transpose(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int rows, int cols) {
-  constexpr int bx = 4, by = 32;
-  dim3 grid((cols + bx - 1) / bx, (rows + by - 1) / by);
-  auto config = cuda::make_config(cuda::grid_dims(grid), cuda::block_dims<bx, by>(), cuda::dynamic_shared_memory<float[]>(32));
-  cuda::launch(ctx.stream, config, transpose_kernel{}, in, out, rows, cols);
+void transpose_dyhia(ex::Context& ctx, const ex::fvec& in, ex::fvec& out, int ny, int nx) {
+  constexpr int block_dim_x = 4, block_dim_y = 32;
+  dim3 grid((nx + block_dim_x - 1) / block_dim_x, (ny + block_dim_y - 1) / block_dim_y);
+  auto config = cuda::make_config(cuda::grid_dims(grid), cuda::block_dims<block_dim_x, block_dim_y>(),
+                                  cuda::dynamic_shared_memory<float[]>(32));
+  cuda::launch(ctx.stream, config, transpose_dyhia_kernel{}, in, out, ny, nx);
 }
-REGISTER_TRANSPOSE("dyhia", transpose);
+REGISTER_TRANSPOSE("dyhia", transpose_dyhia);
